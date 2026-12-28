@@ -24,14 +24,14 @@ const SCHEMES = {
   matrix: scheme("Matrix", "#020a04", "#39ff6a", "#39ff6a", "0a1a0d 3cbf5a 39ff6a a8ff60 2fae55 5dff8c 7dffa8 b8ffc8 2f7a40 5dff8c 7dffa8 c8ffa0 4fd27a 8dffb0 aaffc8 e8ffee"),
 };
 const FONTS = {jetbrains: ["JetBrains Mono", "'JetBrains Mono'"], fira: ["Fira Code", "'Fira Code'"], cascadia: ["Cascadia (Windows)", "'Cascadia Mono','Cascadia Code',Consolas"], consolas: ["Consolas (Windows)", "Consolas"]};
-const DEFAULT = {sky: "jupiter", colors: {}, stars: true, back: "clouds", cloudLight: .5, cloudSpeed: 1, twinkle: true, falling: true, cloud: true, amount: 1, glass: .55, frost: 12, termGlass: .5, termStars: true, glow: .6,
+const DEFAULT = {sky: "mercury", colors: {}, stars: true, back: "clouds", cloudLight: .5, cloudSpeed: 1, twinkle: true, falling: true, cloud: true, amount: 1, glass: .55, frost: 12, termGlass: .5, termStars: true, glow: .6,
   scheme: "sky", ansi: {}, font: "jetbrains", size: 15, uiFont: "inter", uiSize: 14, cursor: "bar", blink: true, copySelect: false, view: "files", flow: "auto", cut: .5, cutPane: .5, cutStack: .5, pcPane: true, hidden: false, askClose: true, updates: true};
 let set = {...DEFAULT};
 
 const rgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
 const mix = (a, b, k) => { const x = rgb(a), y = rgb(b); return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join(""); };
 const light = h => { const [r, g, b] = rgb(h); return (.299 * r + .587 * g + .114 * b) / 255; };
-const colors = () => ({...(SKIES[set.sky] || SKIES.jupiter), ...set.colors});
+const colors = () => ({...(SKIES[set.sky] || SKIES.mercury), ...set.colors});
 
 function termTheme(){
   const c = colors(), s = SCHEMES[set.scheme] || SCHEMES.sky, bg = set.ansi.background || s.background || mix(c.night, c.panel, .35);
@@ -83,7 +83,7 @@ const Look = (() => {
     app: ["Layout", () => [
       pick("flow", "Terminal and files", {auto: "Whatever fits the window", side: "Side by side", stack: "One above the other"}), onoff("pcPane", "Two sides", "Off shows one folder at a time."), onoff("hidden", "Show hidden files"),
       pick("uiFont", "Lettering", {inter: "Inter", garamond: "EB Garamond, as in Sol Light", atkinson: "Atkinson Hyperlegible (easy to read)", system: "Windows"}), slide("uiSize", "Size", 12, 19, 1, ["Small", "Big"]), onoff("askClose", "Ask before closing with a terminal open"), onoff("updates", "Look for new versions", "Asks GitHub now and then. Nothing about you is sent."),
-      el("button", {class: "btn", onclick: async () => { if (await ask("Start over?", "This puts every color and setting back to how Jupitoria came. Your servers stay.", "Put it back")) { set = {...DEFAULT, colors: {}, ansi: {}}; change("sky", "jupiter"); App.draw(); draw(); } }}, "Put all settings back")]],
+      el("button", {class: "btn", onclick: async () => { if (await ask("Start over?", "This puts every color and setting back to how Jupitoria came. Your servers stay.", "Put it back")) { set = {...DEFAULT, colors: {}, ansi: {}}; change("sky", "mercury"); App.draw(); draw(); } }}, "Put all settings back")]],
   };
   function draw(){
     if (!box) return;
