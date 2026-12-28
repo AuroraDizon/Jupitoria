@@ -54,7 +54,7 @@ const Sky = (() => {
   function stop(){ cancelAnimationFrame(raf); clearTimeout(wait); last = 0; }
   function reset(){
     stop(); document.documentElement.classList.toggle("nostars", !set.stars);
-    if (!set.stars){ g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); key = ""; return; }
+    if (Clouds.show(set.stars && set.back === "clouds") || !set.stars){ g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); key = ""; return; }
     const co = colors(), k = [innerWidth, innerHeight, devicePixelRatio, co.star, co.glow, co.accent, set.cloud, set.amount].join();
     if (k !== key){ key = k; paint(); }
     if (!document.hidden) raf = requestAnimationFrame(draw);

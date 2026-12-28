@@ -24,7 +24,7 @@ const SCHEMES = {
   matrix: scheme("Matrix", "#020a04", "#39ff6a", "#39ff6a", "0a1a0d 3cbf5a 39ff6a a8ff60 2fae55 5dff8c 7dffa8 b8ffc8 2f7a40 5dff8c 7dffa8 c8ffa0 4fd27a 8dffb0 aaffc8 e8ffee"),
 };
 const FONTS = {jetbrains: ["JetBrains Mono", "'JetBrains Mono'"], fira: ["Fira Code", "'Fira Code'"], cascadia: ["Cascadia (Windows)", "'Cascadia Mono','Cascadia Code',Consolas"], consolas: ["Consolas (Windows)", "Consolas"]};
-const DEFAULT = {sky: "jupiter", colors: {}, stars: true, twinkle: true, falling: true, cloud: true, amount: 1, glass: .55, frost: 12, termGlass: .5, termStars: true, glow: .6,
+const DEFAULT = {sky: "jupiter", colors: {}, stars: true, back: "clouds", cloudLight: .5, cloudSpeed: 1, twinkle: true, falling: true, cloud: true, amount: 1, glass: .55, frost: 12, termGlass: .5, termStars: true, glow: .6,
   scheme: "sky", ansi: {}, font: "jetbrains", size: 15, uiFont: "inter", uiSize: 14, cursor: "bar", blink: true, copySelect: false, view: "files", flow: "auto", cut: .5, cutPane: .5, cutStack: .5, pcPane: true, hidden: false, askClose: true, updates: true};
 let set = {...DEFAULT};
 
@@ -40,10 +40,11 @@ function termTheme(){
   return {...t, cursorAccent: bg, selectionBackground: mix(bg, c.accent, .4), ...Object.fromEntries([["", "30"], ["Hover", "55"], ["Active", "70"]].map(([k, a]) => ["scrollbarSlider" + k + "Background", c.accent + a]))};
 }
 function applyLook(){
+  const clear = set.stars && set.back === "clouds"; // brighter than the night sky: clearer glass shows it, and a little more of it keeps words easy to read
   const c = colors(), st = document.documentElement.style, t = termTheme(), ink = light(c.night) > .5 ? "#000000" : "#ffffff";
   for (const [k, v] of Object.entries({night: c.night, text: c.text, accent: c.accent, "glow-c": c.glow, dim: mix(c.text, c.panel, .42), bright: mix(c.text, ink, .6),
     "accent-ink": light(c.accent) > .5 ? "#0a0a0e" : "#ffffff", "panel-rgb": rgb(c.panel).join(), "accent-rgb": rgb(c.accent).join(), "edge-rgb": rgb(mix(c.accent, ink, .5)).join(), "term-rgb": rgb(t.background).join(),
-    glass: set.glass, frost: set.frost + "px", "term-glass": set.stars && set.termStars ? set.termGlass : 1, glow: set.glow, fs: set.uiSize + "px",
+    glass: clear ? Math.min(.97, set.glass + .13) : set.glass, frost: (clear ? set.frost / 4 : set.frost) + "px", "term-glass": set.stars && set.termStars ? clear ? Math.min(.97, set.termGlass + .24) : set.termGlass : 1, glow: set.glow, fs: set.uiSize + "px",
     ui: {inter: "Inter,'Segoe UI',sans-serif", garamond: "'EB Garamond',Georgia,serif", atkinson: "'Atkinson Hyperlegible',sans-serif", system: "'Segoe UI',system-ui,sans-serif"}[set.uiFont]})) st.setProperty("--" + k, v);
   st.colorScheme = light(c.panel) > .5 ? "light" : "dark";
   $('meta[name="theme-color"]').content = c.night;
@@ -69,11 +70,12 @@ const Look = (() => {
       el("div", {class: "skies"}, Object.entries(SKIES).map(([k, s]) => el("button", {class: "skyb", "aria-pressed": String(set.sky === k && !Object.keys(set.colors).length), style: `background:radial-gradient(circle at 30% 20%,${s.glow},${s.night} 70%);color:${s.text}`, onclick: () => { set.colors = {}; change("sky", k); draw(); }}, el("i", {style: `background:radial-gradient(circle at 32% 30%,${mix(s.accent, "#ffffff", .35)},${s.accent} 45%,${mix(s.accent, "#000000", .7)})`}), s.name))),
       el("h3", {}, "Accent color"), el("div", {class: "dots"}, ACCENTS.map(a => el("button", {class: "dotb", "aria-label": "Accent " + a, "aria-pressed": String(colors().accent === a), style: "background:" + a, onclick: () => { change("colors", {...set.colors, accent: a}); draw(); }})), el("label", {class: "dotb any", title: "Any color you like"}, el("input", {type: "color", value: colors().accent, "aria-label": "Any accent color", oninput: e => change("colors", {...set.colors, accent: e.target.value}), onchange: () => draw()}))),
       el("h3", {}, "Your own colors"), el("div", {class: "cols"}, mine("night", "Sky"), mine("glow", "Nebula"), mine("star", "Stars"), mine("panel", "Glass"), mine("text", "Lettering"), mine("accent", "Accent"))]],
-    stars: ["Stars and glass", () => [
-      onoff("stars", "Stars", "The whole night sky behind the glass."), onoff("twinkle", "Twinkling"), onoff("falling", "Falling stars", "One every so often."), onoff("cloud", "Milky Way"),
-      slide("amount", "How many stars", .3, 2.5, .1, ["Few", "Many"]), slide("glow", "Nebula glow", 0, 1, .05, ["Off", "Bright"]),
+    stars: ["Background", () => [
+      onoff("stars", "Moving background", "What you see behind the glass."), pick("back", "Which one", {clouds: "Jupiter's clouds", stars: "The night sky"}),
+      ...(set.back === "clouds" ? [slide("cloudLight", "Brightness", .1, 1, .05, ["Dim", "Bright"]), slide("cloudSpeed", "Speed", 0, 3, .25, ["Still", "Livelier"])]
+        : [onoff("twinkle", "Twinkling"), onoff("falling", "Falling stars", "One every so often."), onoff("cloud", "Milky Way"), slide("amount", "How many stars", .3, 2.5, .1, ["Few", "Many"]), slide("glow", "Nebula glow", 0, 1, .05, ["Off", "Bright"])]),
       el("h3", {}, "Glass"), slide("glass", "File panels", .15, .97, .01, ["Clear", "Solid"]), slide("frost", "Frost", 0, 30, 1, ["None", "Heavy"]),
-      onoff("termStars", "Stars behind the terminal", "Turn off for a plain background there."), slide("termGlass", "Terminal glass", .1, .97, .01, ["Clear", "Solid"])]],
+      onoff("termStars", "Background behind the terminal", "Turn off for a plain background there."), slide("termGlass", "Terminal glass", .1, .97, .01, ["Clear", "Solid"])]],
     term: ["Terminal", () => [
       pick("scheme", "Colors", Object.fromEntries(Object.entries(SCHEMES).map(([k, s]) => [k, s.name]))), pick("font", "Lettering", Object.fromEntries(Object.entries(FONTS).map(([k, f]) => [k, f[0]]))),
       slide("size", "Size", 9, 28, 1, ["Small", "Big"]), pick("cursor", "Cursor", {bar: "Thin bar", block: "Block", underline: "Underline"}), onoff("blink", "Blinking cursor"), onoff("copySelect", "Copy as soon as I select"),
@@ -96,7 +98,7 @@ const Look = (() => {
   }
   async function licenses(){ const t = await (await fetch("/licenses.txt")).text(); dialog("Licenses", b => b.append(el("pre", {class: "lic"}, t)), "wide"); }
   function toggle(){ if (box){ box.remove(); box = null; return; } box = el("aside", {class: "drawer glass", "aria-label": "Settings"}); document.body.append(box); draw(); box.onkeydown = e => { if (e.key === "Escape") toggle(); }; }
-  document.addEventListener("change", e => { if (box?.contains(e.target) && e.target.tagName === "SELECT") App.draw(); });
+  document.addEventListener("change", e => { if (box?.contains(e.target) && e.target.tagName === "SELECT") { App.draw(); draw(); } });
   document.addEventListener("click", e => { if (box?.contains(e.target) && e.target.closest(".sw")) App.draw(); });
   return {toggle, draw};
 })();

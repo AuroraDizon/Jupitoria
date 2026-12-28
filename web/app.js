@@ -69,7 +69,7 @@ const App = (() => {
       el("div", {class: "right"}, POP ? "" : updateButton(), Tools.chip(), ...out.map(r => POP ? "" : el("button", {class: "btn back", title: "Bring it back into this window", onclick: () => api("pop/home", {role: r + ":" + c.id})}, icon("dock"), r === "term" ? "Terminal" : "Files")),
         c && !POP && !out.length ? el("div", {class: "seg", role: "group", "aria-label": "What to show"}, seg("term", "term", "Terminal"), seg("both", wide() ? "both" : "rows", "Both"), seg("files", "files", "Files")) : "",
         c && !POP && !out.length && set.view === "both" ? btn(wide() ? "rows" : "both", wide() ? "One above the other" : "Side by side", () => { change("flow", wide() ? "stack" : "side"); draw(); }) : "",
-        btn("star", set.stars ? "Turn the stars off" : "Turn the stars on", () => { change("stars", !set.stars); draw(); Look.draw(); }, set.stars ? "lit" : ""), btn("gear", "Make it yours", Look.toggle)));
+        btn("star", set.stars ? "Turn the background off" : "Turn the background on", () => { change("stars", !set.stars); draw(); Look.draw(); }, set.stars ? "lit" : ""), btn("gear", "Make it yours", Look.toggle)));
   }
   function updateButton(){
     const u = state.update; if (!u) return "";
