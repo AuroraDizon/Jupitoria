@@ -1,0 +1,6 @@
+Jupitoria.exe
+/jupitoria
+*.key
+*.old
+*.new
+__pycache__/
