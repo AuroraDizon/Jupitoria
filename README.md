@@ -9,6 +9,14 @@ Jupitoria is part of the [Solless solar system](https://auroradizon.github.io) o
 [Mercury](https://github.com/AuroraDizon/Mercury) and the file tools of
 [Sol Light](https://github.com/AuroraDizon/SolLight).
 
+> **Public beta.** Jupitoria is brand new. Keep a copy of anything you can't replace, and please
+> [report what you find](https://github.com/AuroraDizon/Jupitoria/issues), or say it on
+> [Discord](https://discord.gg/v7X4qz9tAx).
+
+**[Download the newest version](https://github.com/AuroraDizon/Jupitoria/releases/latest)** (`Jupitoria.exe`, for Windows 10 and 11)
+
+![Two folders side by side, and a panel beside them converting videos](docs/jupitoria.jpg)
+
 ## What it does
 
 - **Convert** videos, music and pictures: smaller (H.265, AV1), playable everywhere (MP4), or only the
@@ -27,6 +35,8 @@ Jupitoria is part of the [Solless solar system](https://auroradizon.github.io) o
 
 Drag files onto another folder, onto the other side, in from Windows, or onto a tool. On this PC, deleting
 means the Recycle Bin. On a server there isn't one, so Jupitoria asks first.
+
+![Rename many: episode names tidied up, with a preview](docs/rename.jpg)
 
 ## Getting started
 
