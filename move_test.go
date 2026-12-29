@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -36,6 +38,7 @@ func TestMoveIsNoCopy(t *testing.T) {
 			was := map[string]os.FileInfo{}
 			for _, n := range []string{"Show/S1/1.mkv", "Show/S1/2.mkv", "Show/S2/1.mkv", "big.mkv"} {
 				was[n], _ = os.Stat(filepath.Join(d, n))
+				os.SameFile(was[n], was[n]) // Windows looks up which file it is only when asked, by its old path
 			}
 			v := moved(t, a, &jobAsk{From: on, To: on, Paths: []string{f.Join(home, "big.mkv"), f.Join(home, "Show")}, Dir: f.Join(home, "Old"), Move: true, Clash: "replace"})
 			if v.State != "done" || v.Done != 0 || v.Total != 0 {
@@ -79,7 +82,7 @@ func TestMoveBetweenPlaces(t *testing.T) {
 }
 
 // shServer runs whatever it's asked to in a shell, or says yes and does nothing
-func shServer(t *testing.T, works bool) *ssh.Client {
+func shServer(t *testing.T, works bool, home string) *ssh.Client {
 	_, k, _ := ed25519.GenerateKey(rand.Reader)
 	key, _ := ssh.NewSignerFromKey(k)
 	cfg := &ssh.ServerConfig{NoClientAuth: true}
@@ -109,6 +112,9 @@ func shServer(t *testing.T, works bool) *ssh.Client {
 					}
 					var m struct{ Cmd string }
 					ssh.Unmarshal(r.Payload, &m)
+					if runtime.GOOS == "windows" { // the pretend server's /C:/ is C:/ to a shell
+						m.Cmd = strings.ReplaceAll(m.Cmd, home, strings.TrimPrefix(home, "/"))
+					}
 					var st struct{ N uint32 }
 					if works && exec.Command("sh", "-c", m.Cmd).Run() != nil {
 						st.N = 1
@@ -134,7 +140,7 @@ func TestServerCopiesByItself(t *testing.T) {
 	for _, works := range []bool{true, false} {
 		a := testApp(t)
 		c, d, home := aServer(t, a)
-		c.cli = shServer(t, works)
+		c.cli = shServer(t, works, home)
 		put(t, d, map[string]string{"It's $far.mkv": "stars", "to/x": ""})
 		j := &Job{stop: make(chan struct{})}
 		did, err := j.onServer(srvFS{c, c.bulk}, copyItem{from: home + "/It's $far.mkv", to: home + "/to/It's $far.mkv", size: 5})
