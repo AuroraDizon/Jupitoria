@@ -10,11 +10,15 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 type jobAsk struct {
@@ -248,20 +252,13 @@ func (a *App) runJob(j *Job, src, dst FS, q *jobAsk, dir string) {
 			return false
 		}
 	}
-	// moving within the same place is only a new name, when nothing's in the way
-	paths := q.Paths
-	if q.Move && q.From == q.To {
-		paths = nil
-		for _, p := range q.Paths {
-			if src.Rename(p, dst.Join(dir, src.Base(p))) == nil {
-				j.mu.Lock()
-				j.files++
-				j.filesOK++
-				j.mu.Unlock()
-			} else {
-				paths = append(paths, p)
-			}
-		}
+	// moving within the same place is only a new name, so nothing has to be copied
+	same := q.Move && q.From == q.To
+	moved := func() {
+		j.mu.Lock()
+		j.files++
+		j.filesOK++
+		j.mu.Unlock()
 	}
 	var items []copyItem
 	var dirs []string // folders copied from, deepest last, to clear away after a move
@@ -288,6 +285,17 @@ func (a *App) runJob(j *Job, src, dst FS, q *jobAsk, dir string) {
 	scan = func(from, to string, top bool) {
 		if stopped() {
 			return
+		}
+		if same {
+			err := src.Rename(from, to) // a whole folder at once, when there's none with its name
+			if err == nil {
+				moved()
+				return
+			}
+			if inUse(err) { // copying it would take long, and then the original couldn't go
+				j.fail(src.Base(from) + ": " + plain(err))
+				return
+			}
 		}
 		i, err := src.Lstat(from)
 		link := err == nil && i.Mode()&fs.ModeSymlink != 0
@@ -335,7 +343,7 @@ func (a *App) runJob(j *Job, src, dst FS, q *jobAsk, dir string) {
 			scan(src.Join(from, k.Name()), place(to, k.Name()), false)
 		}
 	}
-	for _, p := range paths {
+	for _, p := range q.Paths {
 		to := place(dir, src.Base(p))
 		if q.From == q.To && to == p { // a copy next to itself
 			ext := filepath.Ext(src.Base(p))
@@ -408,10 +416,24 @@ func (a *App) copyOne(j *Job, src, dst FS, it copyItem, q *jobAsk) {
 			j.mu.Unlock()
 			return
 		}
+		if q.Move && q.From == q.To && swap(dst, it.from, it.to, have) {
+			j.mu.Lock()
+			j.filesOK++
+			j.total -= it.size
+			j.mu.Unlock()
+			return
+		}
 	}
-	r, err := src.Open(it.from)
-	if err == nil {
-		var here int64
+	there, err := false, error(nil)
+	if q.From == q.To {
+		there, err = j.onServer(dst, it)
+	}
+	var r io.ReadCloser
+	if err == nil && !there {
+		r, err = src.Open(it.from)
+	}
+	var here int64
+	if err == nil && !there {
 		err = putFile(dst, it.to, &counted{r, func(n int64) error {
 			j.mu.Lock()
 			here += n
@@ -423,6 +445,11 @@ func (a *App) copyOne(j *Job, src, dst FS, it copyItem, q *jobAsk) {
 			j.mu.Lock()
 			j.total += here - it.size
 			j.mu.Unlock()
+		}
+	}
+	if err == nil && q.Move && !there { // the original only goes once all of it has arrived
+		if i, e := dst.Stat(it.to); e != nil || i.Size() != here {
+			err = errors.New("the copy didn't arrive whole, so the original was kept.")
 		}
 	}
 	if err == nil && q.Move {
@@ -443,6 +470,83 @@ func (a *App) copyOne(j *Job, src, dst FS, it copyItem, q *jobAsk) {
 	j.mu.Lock()
 	j.filesOK++
 	j.mu.Unlock()
+}
+
+// inUse: another program has the file open, so it can't be moved at all just now.
+func inUse(err error) bool {
+	var no syscall.Errno
+	return runtime.GOOS == "windows" && errors.As(err, &no) && no == 32 // ERROR_SHARING_VIOLATION
+}
+
+// swap moves a file over the one that's there, without copying. It says no where that isn't safe
+// or possible, and then the file is copied instead.
+func swap(f FS, from, to string, have fs.FileInfo) bool {
+	if i, err := f.Lstat(to); err != nil || !i.Mode().IsRegular() || !have.Mode().IsRegular() {
+		return false
+	}
+	if i, err := f.Lstat(from); err != nil || !i.Mode().IsRegular() {
+		return false
+	}
+	if s, ok := f.(srvFS); ok {
+		if _, ok := s.f.HasExtension("posix-rename@openssh.com"); !ok {
+			return false // it would have to delete the old one first
+		}
+	}
+	return f.Replace(from, to) == nil
+}
+
+// onServer has the server copy a file by itself, for another disk on the same server, so it doesn't
+// come down to this PC and go back up. false means it couldn't, and the usual way is next.
+func (j *Job) onServer(f FS, it copyItem) (bool, error) {
+	s, ok := f.(srvFS)
+	if !ok || s.c.cli == nil {
+		return false, nil
+	}
+	if _, err := s.Lstat(it.to); err == nil {
+		return false, nil // putFile looks after permissions and owners
+	}
+	ses, err := s.c.cli.NewSession()
+	if err != nil {
+		return false, nil
+	}
+	defer ses.Close()
+	part := it.to + partEnd
+	quote := func(p string) string { return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'" }
+	fin := make(chan error, 1)
+	if ses.Start("cp -p -- "+quote(it.from)+" "+quote(part)) != nil {
+		return false, nil
+	}
+	go func() { fin <- ses.Wait() }()
+	var seen int64
+	undo := func() {
+		s.Remove(part)
+		j.mu.Lock()
+		j.done -= seen
+		j.mu.Unlock()
+	}
+	upTo := func(n int64) error { d := n - seen; seen = n; return j.add(d) }
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-j.stop:
+			ses.Signal(ssh.SIGKILL)
+			undo()
+			return false, errStopped
+		case <-tick.C:
+			if i, err := s.Stat(part); err == nil && i.Size() > seen {
+				upTo(i.Size())
+			}
+		case err := <-fin:
+			i, serr := s.Stat(part)
+			if err != nil || serr != nil || i.Size() != it.size || s.Rename(part, it.to) != nil {
+				undo()
+				return false, nil
+			}
+			upTo(it.size)
+			return true, nil
+		}
+	}
 }
 
 func (a *App) cancelJob(id string) {

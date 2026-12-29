@@ -77,7 +77,7 @@ class Pane {
   key(e){
     if (e.target.matches("input,textarea")) return;
     const k = e.key, c = e.ctrlKey && !e.altKey, page = Math.max(1, Math.floor(this.rows.clientHeight / 30) - 1);
-    const go = {ArrowDown: () => this.move(1, e), ArrowUp: () => this.move(-1, e), PageDown: () => this.move(page, e), PageUp: () => this.move(-page, e), Home: () => this.move(-1e9, e), End: () => this.move(1e9, e), Backspace: () => this.goUp(), Delete: () => this.del(), F2: () => this.ren(), F5: () => Files.send(this, false), F6: () => Files.send(this, true), F7: () => this.mkdir(), F8: () => this.del(), F4: () => this.edit(),
+    const go = {ArrowDown: () => this.move(1, e), ArrowUp: () => this.move(-1, e), PageDown: () => this.move(page, e), PageUp: () => this.move(-page, e), Home: () => this.move(-1e9, e), End: () => this.move(1e9, e), Backspace: () => this.goUp(), Delete: () => this.del(), F2: () => this.ren(), F5: () => Files.send(this, false), F6: () => Files.send(this, true), F9: () => Files.into(this), F7: () => this.mkdir(), F8: () => this.del(), F4: () => this.edit(),
       Tab: () => { const m = this.mate(); if (m && m.el.isConnected){ m.rows.focus(); if (!m.cur && m.shown[0]) m.pick(m.shown[0].name); } }, Escape: () => { this.sel.clear(); this.paint(); }};
     if (e.altKey && k === "ArrowLeft") this.hist(-1); else if (e.altKey && k === "ArrowRight") this.hist(1); else if (e.altKey && k === "ArrowUp") this.goUp();
     else if (k === "Enter" && e.target === this.rows){ if (this.cur) this.open(this.cur); }
@@ -120,21 +120,22 @@ class Pane {
   menu(x, y){
     const s = this.chosen(), one = s.length === 1 ? s[0] : null, m = this.mate(), srv = this.side === "srv", top = this.path === "This PC", to = srv ? "this PC" : m?.side === "srv" ? m.conn.name : "the other side", files = s.filter(e => !e.dir);
     menu(x, y, [one && ["right", one.dir ? "Open" : "Open here", () => this.open(one.name), "Enter"], one && !one.dir && ["pop", "Open in its PC program", () => this.openPC(one.name)], one && null,
-      s.length && !top && m ? [srv ? "down" : "up", "Copy to " + to, () => Files.send(this, false), "F5"] : false, s.length && !top && m ? ["right", "Move to " + to, () => Files.send(this, true), "F6"] : false, s.length && !top && ["both", "Make a copy here", () => Files.dup(this)], s.length && !top && null,
+      s.length && !top && m ? [srv ? "down" : "up", "Copy to " + to, () => Files.send(this, false), "F5"] : false, s.length && !top && m ? ["right", "Move to " + to, () => Files.send(this, true), "F6"] : false, s.length && !top && ["files", "Move into a folder…", () => Files.into(this), "F9"], s.length && !top && ["both", "Make a copy here", () => Files.dup(this)], s.length && !top && null,
       one && !top && ["pen", "Rename", () => this.ren(), "F2"], s.length && !top && ["trash", srv ? "Delete" : "Recycle", () => this.del(), "Del"], s.length && srv && ["key", "Permissions…", () => this.chmod()], files.length && !top && null, s.length && !top && Tools.can("convert", this, s) && ["conv", "Convert…", () => Tools.run("convert", this)], s.length && !top && ["names", "Rename many…", () => Tools.run("names", this)], files.length && !top && ["sort", "Sort into folders…", () => Tools.run("sort", this)], s.length && !top && ["zip", "Zip…", () => Tools.run("zip", this)], s.length && !top && Tools.can("unzip", this, s) && ["unzip", "Unzip", () => Tools.run("unzip", this)], s.length && !top && null, one && ["both", "Copy its path", () => navigator.clipboard.writeText(this.join(one.name)).then(() => toast("Copied."), oops)], s.length && null,
       ["folder", "New folder", !top && (() => this.mkdir()), "F7"], ["plus", "New file", !top && (() => this.mkfile())], !top && ["term", srv ? "Open a terminal here" : "Open PowerShell here", () => App.termAt(this.conn.id, one?.dir ? this.join(one.name) : this.path, !srv)], ["again", "Refresh", () => this.load()]]);
   }
   /* dragging: between the panes, onto folders, and in from Windows itself */
   dnd(){
     this.rows.addEventListener("dragstart", e => { const r = e.target.closest(".frow"); if (!r || this.path === "This PC") return e.preventDefault(); if (!this.sel.has(r.dataset.n)) this.pick(r.dataset.n); Files.drag = {pane: this, names: this.chosen().map(x => x.name)}; e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("text/plain", Files.drag.names.join("\n")); const g = el("div", {class: "ghost glass"}, plural(Files.drag.names.length, "item")); document.body.append(g); e.dataTransfer.setDragImage(g, 12, 12); setTimeout(() => g.remove()); });
-    this.rows.addEventListener("dragend", () => { Files.drag = null; document.querySelectorAll(".drop").forEach(x => x.classList.remove("drop")); });
+    this.rows.addEventListener("dragend", () => { Files.drag = null; Files.tip(); document.querySelectorAll(".drop").forEach(x => x.classList.remove("drop")); });
     this.dropTo(this.rows, t => { const r = t.closest?.(".frow.isdir"); return r ? this.join(r.dataset.n) : this.path; });
   }
+  short(p){ return p.split(/[\\/]/).filter(Boolean).pop() || p; }
   dropTo(node, where){
-    const clear = () => document.querySelectorAll(".drop").forEach(x => x.classList.remove("drop"));
-    node.addEventListener("dragover", e => { const d = Files.drag, ext = !d && [...e.dataTransfer.types].includes("Files"), to = where(e.target); if ((!d && !ext) || to === "This PC" || (d && d.pane === this && (to === this.path || d.names.some(n => this.join(n) === to)))){ clear(); return; } e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = d && (d.pane === this || e.shiftKey) ? "move" : "copy"; clear(); (e.target.closest?.(".frow.isdir") || node).classList.add("drop"); });
+    const clear = () => { document.querySelectorAll(".drop").forEach(x => x.classList.remove("drop")); Files.tip(); };
+    node.addEventListener("dragover", e => { const d = Files.drag, ext = !d && [...e.dataTransfer.types].includes("Files"), to = where(e.target); if ((!d && !ext) || to === "This PC" || (d && d.pane.fs === this.fs && (to === d.pane.path || d.names.some(n => d.pane.join(n) === to)))){ clear(); return; } e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = d && !e.ctrlKey ? "move" : "copy"; clear(); if (d) Files.tip(e, (e.ctrlKey ? "Copy to " : "Move to ") + this.short(to), e.ctrlKey ? "" : "Hold Ctrl to copy instead"); (e.target.closest?.(".frow.isdir") || node).classList.add("drop"); });
     node.addEventListener("dragleave", e => { if (!node.contains(e.relatedTarget)) clear(); });
-    node.addEventListener("drop", e => { e.preventDefault(); e.stopPropagation(); const to = where(e.target), d = Files.drag; clear(); Files.drag = null; if (to === "This PC") return; if (d) Files.copy(d.pane, d.names, this, to, d.pane === this || e.shiftKey); else Files.dropIn(this, to, e.dataTransfer); });
+    node.addEventListener("drop", e => { e.preventDefault(); e.stopPropagation(); const to = where(e.target), d = Files.drag; clear(); Files.drag = null; if (to === "This PC") return; if (d) Files.copy(d.pane, d.names, this, to, !e.ctrlKey); else Files.dropIn(this, to, e.dataTransfer); });
   }
 }
 const KINDS = {img: "jpg jpeg png gif webp svg bmp ico tif tiff heic avif psd", vid: "mp4 mkv avi mov webm m4v ts wmv", aud: "mp3 flac wav ogg m4a opus aac", arc: "zip tar gz tgz bz2 xz 7z rar zst deb rpm iso", code: "js ts py go rs c h cpp java php rb sh bash html css json yaml yml toml xml sql conf cfg ini service env lua ps1 bat", doc: "txt md pdf doc docx odt rtf epub xls xlsx csv log"};
@@ -145,14 +146,31 @@ function fileIcon(e){ const k = e.dir ? "dir" : KIND[e.name.split(".").pop().toL
 const Files = {
   active: null, drag: null, panels: new Set(),
   of(pane){ return [...this.panels].find(p => p.pc === pane || p.srv === pane); },
-  send(pane, move){ const m = pane.mate(), names = pane.chosen().map(e => e.name); if (!m) return; if (!names.length) return toast("Pick a file or folder first."); if (m.fs === pane.fs && m.path === pane.path) return toast("Both sides show the same folder. Open the folder it should go to on the other side."); this.copy(pane, names, m, m.path, move); },
+  send(pane, move){ const m = pane.mate(), names = pane.chosen().map(e => e.name); if (!m) return move ? this.into(pane) : undefined; if (!names.length) return toast("Pick a file or folder first."); if (m.fs === pane.fs && m.path === pane.path) return move ? this.into(pane) : toast("Both sides show the same folder. Open the folder it should go to on the other side."); this.copy(pane, names, m, m.path, move); },
   dup(pane){ this.start(pane, pane.chosen().map(e => pane.join(e.name)), pane, pane.path, false, "replace"); },
-  async copy(from, names, to, dir, move){
+  async copy(from, names, to, dir, move, sure){
     if (dir === "This PC") return toast("Open a drive or folder on this PC first.", true);
     const paths = names.map(n => from.join(n)); let clash = "skip";
-    if (from === to && move && names.length > 1 && !await ask("Move " + plural(names.length, "item") + "?", "Into " + dir, "Move")) return;
+    if (from === to && move && !sure && names.length > 1 && !await ask("Move " + plural(names.length, "item") + "?", "Into " + dir, "Move")) return;
     try { const c = await api("job/check", {job: {from: from.fs, paths, to: to.fs, dir}}); if (c.names.length){ clash = await this.clash(c.names, dir); if (!clash) return; } } catch (e){ return oops(e); }
     this.start(from, paths, to, dir, move, clash);
+  },
+  /* what letting go would do, beside the pointer */
+  tip(e, does, more){ let t = $("#dragtip"); if (!e) return t?.remove(); if (!t) document.body.append(t = el("div", {id: "dragtip", class: "glass"})); if (t.does !== does){ t.does = does; t.replaceChildren(el("b", {}, does), more ? el("small", {}, more) : ""); } t.style.left = Math.min(e.clientX + 18, innerWidth - t.offsetWidth - 6) + "px"; t.style.top = Math.min(e.clientY + 20, innerHeight - t.offsetHeight - 6) + "px"; },
+  /* pick a folder to move into, starting with the ones right here */
+  async into(pane){
+    const names = pane.chosen().map(e => e.name), from = pane.path; if (from === "This PC") return; if (!names.length) return toast("Pick a file or folder first.");
+    const own = new Set(names.map(n => pane.join(n)));
+    const to = await dialog("Move " + (names.length === 1 ? names[0] : plural(names.length, "item")), (b, close) => {
+      let at = "", up = "", n = 0; const say = el("p", {class: "say dimmed"}), list = el("div", {class: "pickdir"}), go = el("button", {class: "btn main", onclick: () => close(at)}, "Move here"), mk = el("button", {class: "btn", onclick: async () => { const x = await askText("New folder", "Name", "", "Make it"); if (!x) return; try { const p = pane.join(pane.ok(x), at); await api("fs/mkdir", {fs: pane.fs, path: p}); await show(p); } catch (e){ oops(e); } }}, "New folder…");
+      const row = (ico, name, p) => el("button", {class: "pd", onclick: () => show(p)}, icon(ico), el("span", {}, name));
+      const show = async p => { const me = ++n; go.disabled = true; try { const l = await api("fs/list", {fs: pane.fs, path: p}); if (me !== n) return; at = l.path; up = l.up; const top = at === "This PC", c = new Intl.Collator(undefined, {numeric: true, sensitivity: "base"});
+          const kids = l.entries.filter(e => e.dir && (set.hidden || !e.hidden) && !own.has(pane.join(e.name, at))).sort((a, b) => c.compare(a.name, b.name));
+          say.textContent = at === from ? "Pick a folder to move into." : at; list.replaceChildren(...(up ? [row("up", "Folder above", up)] : []), ...kids.map(e => row("files", e.name, pane.join(e.name, at)))); if (!kids.length) list.append(el("div", {class: "empty small"}, "No folders in here."));
+          go.textContent = top || at === from ? "Move here" : "Move into " + pane.short(at); mk.disabled = top; go.disabled = top || at === from; list.scrollTop = 0; (go.disabled ? list.querySelector("button") : go)?.focus(); } catch (e){ if (me === n){ go.disabled = !at || at === from || at === "This PC"; oops(e); } } };
+      b.append(say, list, el("div", {class: "acts"}, mk, el("span", {style: "flex:1"}), el("button", {class: "btn", onclick: () => close()}, "Cancel"), go)); show(from);
+    });
+    if (to) this.copy(pane, names, pane, to, true, true); else pane.load();
   },
   clash(names, dir){ return choose(names.length === 1 ? "“" + names[0] + "” is already there" : plural(names.length, "item") + " already there", "In " + dir + (names.length > 1 ? ": " + names.slice(0, 5).join(", ") + (names.length > 5 ? "…" : "") : "") + ". Folders are merged; this is about the files.", [["", "Cancel"], ["skip", "Keep what's there"], ["newer", "Replace older ones"], ["replace", "Replace", true]]); },
   async start(from, paths, to, dir, move, clash){ try { await api("job/start", {job: {from: from.fs, paths, to: to.fs, dir, move, clash}}); from.sel.clear(); from.paint(); App.refresh(); } catch (e){ oops(e); } },
@@ -200,7 +218,7 @@ class FilesPanel {
   }
   buttons(){
     const p = [this.pc, this.srv].includes(Files.active) ? Files.active : this.srv, n = p.chosen().length, up = p === this.pc, pcs = p.side === "pc", b = (ico, name, key, fn, on) => el("button", {class: "btn fb", disabled: !on, onclick: () => { fn(); }, title: key}, icon(ico), el("span", {}, name), el("kbd", {}, key));
-    this.bar.replaceChildren(...(set.pcPane ? [b(up ? "right" : "left", this.conn.pc ? "Copy across" : "Copy to " + (up ? this.conn.name : "PC"), "F5", () => Files.send(p, false), n), b(up ? "right" : "left", "Move", "F6", () => Files.send(p, true), n)] : []), b("folder", "New folder", "F7", () => p.mkdir(), p.path !== "This PC"), b("pen", "Rename", "F2", () => p.ren(), n === 1), b("trash", pcs ? "Recycle" : "Delete", "Del", () => p.del(), n));
+    this.bar.replaceChildren(...(set.pcPane ? [b(up ? "right" : "left", this.conn.pc ? "Copy across" : "Copy to " + (up ? this.conn.name : "PC"), "F5", () => Files.send(p, false), n), b(up ? "right" : "left", "Move", "F6", () => Files.send(p, true), n)] : []), b("files", "Move into…", "F9", () => Files.into(p), n && p.path !== "This PC"), b("folder", "New folder", "F7", () => p.mkdir(), p.path !== "This PC"), b("pen", "Rename", "F2", () => p.ren(), n === 1), b("trash", pcs ? "Recycle" : "Delete", "Del", () => p.del(), n));
   }
   changed(fs, dir){ for (const p of [this.pc, this.srv]) if (p.fs === fs && (p.path === dir || p.path.startsWith(dir))) p.load(); }
   leave(){ Files.panels.delete(this); }

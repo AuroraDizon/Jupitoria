@@ -34,7 +34,9 @@ Jupitoria is part of the [Solless solar system](https://auroradizon.github.io) o
 - **Jupiter's clouds** drift slowly behind the glass, or a night sky, or nothing at all. Ten color themes.
 - **One-click updates**, signed and checked.
 
-Drag files onto another folder, onto the other side, in from Windows, or onto a tool. On this PC, deleting
+Drag files onto another folder or onto the other side to move them; hold **Ctrl** to copy instead. **Move into…**
+(F9) puts them in a folder you pick. On the same drive or server a move is instant, however big the files are.
+Files dragged in from Windows are copied. You can drop files on a tool, too. On this PC, deleting
 means the Recycle Bin. On a server there isn't one, so Jupitoria asks first.
 
 ![Rename many: episode names tidied up, with a preview](docs/rename.jpg)
