@@ -249,7 +249,7 @@ func openWindow(address, profile string, port int) error {
 				continue
 			}
 			cmd := exec.Command(p, "--app="+address, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check",
-				"--disable-sync", "--window-size=1440,920", "--disable-extensions", "--disable-default-apps", "--no-pings", "--disable-breakpad", "--disable-background-mode",
+				"--disable-sync", "--window-size=1440,920", "--disable-extensions", "--disable-default-apps", "--no-pings", "--disable-breakpad", "--disable-component-update", "--disable-background-networking", "--disable-domain-reliability", "--disable-component-extensions-with-background-pages", "--disable-background-mode",
 				"--disable-background-timer-throttling", "--disable-renderer-backgrounding",
 				"--disable-features=SpareRendererForSitePerProcess,MediaRouter,Translate,OptimizationHints,AutofillServerCommunication,msEdgeShopping,msUndersideButton,EdgeCollections,msEdgeSidebarV2")
 			if cmd.Start() == nil {

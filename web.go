@@ -37,6 +37,7 @@ type App struct {
 	terms     map[string]*Term
 	termOrder []string
 	dupes     *dupeScan
+	find      *findScan
 	popped    map[string]string // "term:<conn>" or "files:<conn>" to the window showing it
 	jobs      []*Job
 	opened    map[string]*openCopy
@@ -413,7 +414,7 @@ func (a *App) api(w http.ResponseWriter, r *http.Request, p string) {
 		Cols, Rows                                     int
 		Paths, Marks                                   []string
 		MTime                                          int64
-		Recursive, Forget, Force, PC                   bool
+		Recursive, Forget, Force, PC, Hidden, All      bool
 		Server                                         *Server
 		Settings                                       json.RawMessage
 		SignIn                                         *signIn
@@ -489,11 +490,17 @@ func (a *App) api(w http.ResponseWriter, r *http.Request, p string) {
 		c, err = a.connect(*q.SignIn)
 		var n *need
 		if errors.As(err, &n) {
+			if n.Why != "" {
+				helpNote("Connect to a server", n.Why)
+			}
 			reply(w, n)
 			return
 		}
 		if err == nil {
 			out = map[string]string{"id": c.ID}
+			helpNote("Connect to a server")
+		} else {
+			helpNote("Connect to a server", err.Error())
 		}
 	case "/api/here": // a tab for PowerShell alone
 		out = map[string]string{"id": a.openHere()}
@@ -540,8 +547,14 @@ func (a *App) api(w http.ResponseWriter, r *http.Request, p string) {
 		if q.Arc != nil {
 			out, err = a.startUnzip(q.Arc)
 		}
+	case "/api/find/start":
+		out, err = a.findStart(q.ID, q.FS, q.Path, q.Text, q.Hidden)
+	case "/api/find/stop":
+		a.findStop(q.ID)
+	case "/api/bug": // opens the report on GitHub, filled in; it's only sent when they press the button there
+		err = openInWindows(bugPage(q.Text, q.Path))
 	case "/api/dupes/start":
-		out, err = a.dupesStart(q.FS, q.Paths)
+		out, err = a.dupesStart(q.FS, q.Paths, q.All)
 	case "/api/dupes/list":
 		a.mu.Lock()
 		d := a.dupes

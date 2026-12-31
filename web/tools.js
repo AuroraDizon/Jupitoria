@@ -37,19 +37,20 @@ const Tools = (() => {
   let undo = null;
   const acting = panel => [panel.pc, panel.srv].includes(Files.active) && Files.active.el.isConnected ? Files.active : set.pcPane ? panel.pc : panel.srv;
   function bar(panel){
-    panel.tools.replaceChildren(...LIST.map(([k, ico, name, tip]) => {
+    panel.tools.replaceChildren(...LIST.filter(([k]) => !PHONE || k !== "convert").map(([k, ico, name, tip]) => {
       const b = el("button", {class: "btn tool", title: tip + ".\nYou can also drag files onto this.", onclick: () => run(k, acting(panel))}, icon(ico), el("span", {}, name));
       b.addEventListener("dragover", e => { if (!Files.drag) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; b.classList.add("drop"); });
       b.addEventListener("dragleave", () => b.classList.remove("drop"));
-      b.addEventListener("drop", e => { b.classList.remove("drop"); const d = Files.drag; if (!d) return; e.preventDefault(); e.stopPropagation(); Files.drag = null; run(k, d.pane, d.names.map(n => d.pane.entry(n)).filter(Boolean)); });
+      b.addEventListener("drop", e => { b.classList.remove("drop"); const d = Files.drag; if (!d) return; e.preventDefault(); e.stopPropagation(); Files.drag = null; d.pane.rows.scrollTop = d.at; run(k, d.pane, d.names.map(n => d.pane.entry(n)).filter(Boolean)); });
       return b;
     }), undo ? el("button", {class: "btn tool undo", title: "Put the names and places back as they were", onclick: doUndo}, icon("undo"), "Undo") : "");
   }
   const rebar = () => { for (const p of Files.panels) bar(p); };
-  const can = (k, pane, s) => k === "convert" ? s.some(e => e.dir || kindOf(e.name)) : k === "unzip" ? s.every(e => !e.dir && ARC.test(e.name)) : true;
+  const can = (k, pane, s) => k === "convert" ? !PHONE && s.some(e => e.dir || kindOf(e.name)) : k === "unzip" ? s.every(e => !e.dir && (PHONE ? /\.(zip|cbz)$/i : ARC).test(e.name)) : true;
   function run(k, pane, picked){
-    if (!pane || pane.path === "This PC" && k !== "twins") return toast("Open a drive or folder first.");
-    const s = picked || pane.chosen();
+    if (!pane || pane.top && k !== "twins") return toast("Open a drive or folder first.");
+    const s = picked || pane.chosen(); if (pane.found && ["names", "fix", "sort"].includes(k)) return toast("That works on one folder at a time. Right-click a result and choose “Show it in its folder”.");
+    if (pane.path === "This PC" && ["zip", "unzip"].includes(k)) return toast("Right-click a result, choose “Show it in its folder”, and do it there.");
     return {convert, names: renameMany, fix, sort, zip, unzip, twins}[k](pane, s);
   }
 
@@ -65,6 +66,10 @@ const Tools = (() => {
     try { await api("fs/moves", u); undo = null; toast("Put back as it was."); } catch (e){ oops(e); }
     refresh(u.fs, u.dir); rebar();
   }
+  // files that were dragged to another folder can go back too: names under the folder both places share
+  function canUndo(m){ const pc = m.fs === "pc", sep = pc ? "\\" : "/", cut = p => p.split(sep).filter((x, i) => x || !i), to = cut(m.dir), from = m.paths.map(cut); let n = 0; while (n < to.length && from.every(f => f.length - 1 > n && f[n] === to[n])) n++;
+    if (!n) return; const root = to.slice(0, n).join(sep) || "/";
+    undo = {fs: m.fs, dir: /^\w:$/.test(root) ? root + sep : root, pairs: from.map(f => [[...to.slice(n), f[f.length - 1]].join("/"), f.slice(n).join("/")]), empty: []}; rebar(); }
   const refresh = (fs, dir) => { for (const p of Files.panels) p.changed(fs, dir); };
 
   /* ---- rename many */
@@ -161,17 +166,32 @@ const Tools = (() => {
     api("zip", {arc: {fs: pane.fs, paths: s.map(e => pane.join(e.name)), to: pane.fs, dir: pane.path, name: n.trim()}}).then(() => { pane.sel.clear(); pane.paint(); App.refresh(); }, oops);
   }
   function unzip(pane, s){
-    const l = s.filter(e => !e.dir && ARC.test(e.name)); if (!l.length) return toast("Pick a .zip, .7z, .rar or .tar first.");
+    const l = s.filter(e => !e.dir && (PHONE ? /\.(zip|cbz)$/i : ARC).test(e.name)); if (!l.length) return toast(PHONE ? "Pick a .zip first." : "Pick a .zip, .7z, .rar or .tar first.");
     api("unzip", {arc: {fs: pane.fs, paths: l.map(e => pane.join(e.name)), to: pane.fs, dir: pane.path}}).then(() => { pane.sel.clear(); pane.paint(); App.refresh(); }, oops);
   }
 
   /* ---- duplicates */
+  // where to look: any folders, or whole drives. dirs is changed in place.
+  async function dupeWhere(pane, dirs){
+    const pc = pane.side === "pc", names = {}; let drives = [], all = false; if (pc) try { drives = (await api("fs/list", {fs: "pc", path: "This PC"})).entries.map(e => { names[e.name] = e.base; return /^\w:$/.test(e.name) ? e.name + "\\" : e.name; }); } catch {}
+    const label = d => names[d] ? names[d] : /^\w:\\$/.test(d) ? "All of " + d : d;
+    return dialog("Find duplicates", (box, close) => {
+      const inn = el("input", {class: "field", spellcheck: "false", placeholder: PHONE && pc ? "/storage/emulated/0/Movies" : pc ? "D:\\Films" : "/srv/films", "aria-label": "Another folder"}), add = p => { if (p && !dirs.includes(p)) dirs.push(p); draw(); };
+      const plus = async () => { const p = inn.value.trim(); if (!p) return; try { const l = await api("fs/list", {fs: pane.fs, path: p}); inn.value = ""; add(l.path); } catch (e){ oops(e); } };
+      const list = el("div", {class: "plist"}), quick = el("div", {class: "chips"}), go = el("button", {class: "btn main", onclick: () => close({all})}, "Look for duplicates");
+      const draw = () => { list.replaceChildren(...(dirs.length ? dirs.map(d => el("div", {class: "wh"}, icon("files"), el("span", {title: d}, label(d)), btn("x", "Leave this one out", () => { dirs.splice(dirs.indexOf(d), 1); draw(); }, "tiny"))) : [el("div", {class: "empty small"}, "Pick at least one folder or drive.")])); go.disabled = !dirs.length;
+        const m = pane.mate(), other = m && m.fs === pane.fs && m.path !== "This PC" ? m.path : "", more = [...new Set([...drives, ...(pc ? [] : ["/"]), pane.path === "This PC" ? "" : pane.path, other])].filter(d => d && !dirs.includes(d)); quick.replaceChildren(more.length ? el("small", {}, "Add") : "", ...more.map(d => el("button", {class: "btn small", onclick: () => add(d)}, label(d)))); };
+      box.append(el("p", {class: "say"}, "Every folder inside these is searched too, and files in one are compared with files in the others."), list, quick, el("form", {class: "addf", onsubmit: e => { e.preventDefault(); plus(); }}, inn, el("button", {class: "btn"}, "Add folder")),
+        pc && !PHONE ? el("label", {class: "chk"}, el("input", {type: "checkbox", onchange: e => all = e.target.checked}), el("span", {}, "Look in Windows' and programs' own folders too", el("small", {}, "They keep the same file in several places on purpose and can break without it, so it's best to leave this off."))) : "", el("div", {class: "acts"}, el("button", {class: "btn", onclick: () => close()}, "Cancel"), go)); draw();
+    }, "wide");
+  }
   let scan = null;
   function dupes(d){ scan?.(d); }
   async function twins(pane, s){
-    const dirs = s.filter(e => e.dir).map(e => pane.join(e.name)); if (!dirs.length){ if (pane.path === "This PC") return toast("Pick a drive or open a folder first."); dirs.push(pane.path); }
-    let first; try { first = await api("dupes/start", {fs: pane.fs, paths: dirs}); } catch (e){ return oops(e); }
-    const pc = pane.side === "pc", pick = new Set(); let groups = [], show = 100, extra = 0, unread = 0;
+    const dirs = s.filter(e => e.dir).map(e => pane.join(e.name)); if (!dirs.length && pane.path !== "This PC") dirs.push(pane.path);
+    const where = await dupeWhere(pane, dirs); if (!where) return;
+    let first; try { first = await api("dupes/start", {fs: pane.fs, paths: dirs, all: where.all}); } catch (e){ return oops(e); }
+    const pc = pane.side === "pc" && !PHONE, pick = new Set(); let groups = [], show = 100, extra = 0, unread = 0, left = 0; const skipped = () => left ? el("p", {class: "say dimmed"}, "Folders of Windows and of programs were left out.") : "";
     await dialog("Find duplicates", (box, close) => {
       const cut = p => { const d = dirs[0]; return dirs.length === 1 && p.startsWith(d) ? p.slice(d.length).replace(/^[\\/]/, "") : p; };
       const err = el("p", {class: "err", role: "alert"});
@@ -179,19 +199,19 @@ const Tools = (() => {
       // which copy stays: everything else in the group is ticked
       const keep = best => { pick.clear(); for (const g of groups){ const k = g.files.reduce((a, b) => best(b, a) ? b : a); for (const f of g.files) if (f !== k) pick.add(f.path); } draw(); };
       const draw = () => {
-        if (!groups.length) return box.replaceChildren(el("p", {class: "say"}, "No duplicates here."), unread ? el("p", {class: "say dimmed"}, plural(unread, "file or folder", "files or folders") + " couldn't be read.") : "", el("div", {class: "acts"}, el("button", {class: "btn main", onclick: () => close()}, "Good")));
+        if (!groups.length) return box.replaceChildren(el("p", {class: "say"}, "No duplicates here."), unread ? el("p", {class: "say dimmed"}, plural(unread, "file or folder", "files or folders") + " couldn't be read.") : "", skipped(), el("div", {class: "acts"}, el("button", {class: "btn main", onclick: () => close()}, "Good")));
         const at = box.querySelector(".plist")?.scrollTop || 0; let n = 0, bytes = 0; for (const g of groups) for (const f of g.files) if (pick.has(f.path)){ n++; bytes += g.size; }
         const list = el("div", {class: "plist tall"}, groups.slice(0, show).map(g => { const on = g.files.filter(f => pick.has(f.path)).length; return el("div", {class: "grp" + (on === g.files.length ? " bad" : "")}, el("div", {class: "gh"}, el("b", {}, size(g.size)), el("small", {}, g.files.length + " copies" + (on === g.files.length ? ". One has to stay; untick it." : ""))),
           g.files.map(f => el("label", {class: "pr one"}, el("input", {type: "checkbox", checked: pick.has(f.path), onchange: e => { e.target.checked ? pick.add(f.path) : pick.delete(f.path); draw(); }}), el("span", {title: f.path}, cut(f.path)), el("small", {}, when(f.time))))); }), groups.length > show ? el("button", {class: "btn ghost", onclick: () => { show += 200; draw(); }}, "Show more (" + (groups.length - show) + ")") : "");
         const all = groups.some(g => g.files.every(f => pick.has(f.path)));
-        box.replaceChildren(el("p", {class: "say"}, plural(groups.length, "set") + " of files that are exactly the same. " + size(extra) + " could be freed." + (unread ? " " + plural(unread, "file or folder", "files or folders") + " couldn't be read." : "")),
+        box.replaceChildren(el("p", {class: "say"}, plural(groups.length, "set") + " of files that are exactly the same. " + size(extra) + " could be freed." + (unread ? " " + plural(unread, "file or folder", "files or folders") + " couldn't be read." : "")), skipped(),
           el("div", {class: "chips"}, el("small", {}, "Tick all but the"), el("button", {class: "btn small", onclick: () => keep((a, b) => a.time < b.time)}, "oldest"), el("button", {class: "btn small", onclick: () => keep((a, b) => a.time > b.time)}, "newest"), el("button", {class: "btn small", onclick: () => keep((a, b) => a.path.length < b.path.length)}, "shortest path"), el("button", {class: "btn small", onclick: () => { pick.clear(); draw(); }}, "Untick all")), list, err,
           el("div", {class: "acts"}, el("button", {class: "btn", onclick: () => close()}, "Close"), el("button", {class: "btn main" + (pc ? "" : " danger"), disabled: !n || all, onclick: async e => {
-            const b = e.currentTarget; if (!pc && !await ask("Delete for good?", plural(n, "file") + " will be deleted from the server. One copy of each stays. This can't be undone.", "Delete", {danger: true})) return;
+            const b = e.currentTarget; if (!pc && !await ask("Delete for good?", plural(n, "file") + " will be deleted. One copy of each stays. This can't be undone.", "Delete", {danger: true})) return;
             b.disabled = true; try { const r = await api("dupes/delete", {id: first.id, paths: [...pick]}); toast(plural(r.done, "file") + (pc ? " recycled, " : " deleted, ") + size(r.freed) + "." + (r.errors.length ? "\n" + r.errors.slice(0, 3).join("\n") : ""), r.errors.length); pick.clear(); await load(); refresh(pane.fs, pane.path); } catch (x){ err.textContent = x.message; b.disabled = false; } }}, (pc ? "Recycle " : "Delete ") + (n ? n + " (" + size(bytes) + ")" : ""))));
         const l = box.querySelector(".plist"); if (l) l.scrollTop = at;
       };
-      const load = async () => { const d = await api("dupes/list"); groups = d.groups || []; extra = d.extra; unread = d.unread; groups.sort((a, b) => b.size * (b.files.length - 1) - a.size * (a.files.length - 1)); draw(); };
+      const load = async () => { const d = await api("dupes/list"); groups = d.groups || []; extra = d.extra; unread = d.unread; left = d.left; groups.sort((a, b) => b.size * (b.files.length - 1) - a.size * (a.files.length - 1)); draw(); };
       let over = false; scan = d => { if (d.id !== first.id || over) return; if (d.state === "done" || d.state === "stopped"){ over = true; load().catch(oops); } else looking(d); };
       looking(first); api("dupes/list").then(scan, oops);
     }, "wide");
@@ -209,7 +229,7 @@ const Tools = (() => {
     const by = {video: new Map(), audio: new Map(), image: new Map()}, n = {video: 0, audio: 0, image: 0}; let total = 0;
     const add = (dir, e) => { const k = kindOf(e.name); if (!k || total >= 5000) return; by[k].has(dir) || by[k].set(dir, []); by[k].get(dir).push(e.name); n[k]++; total++; };
     const walk = async (dir, depth) => { for (const e of (await api("fs/list", {fs: pane.fs, path: dir})).entries){ if (e.link || e.hidden) continue; if (!e.dir) add(dir, e); else if (depth < 6) await walk(pane.join(e.name, dir), depth + 1); } };
-    try { for (const e of s) if (e.dir) await walk(pane.join(e.name), 1); else add(pane.path, e); } catch (e){ return oops(e); }
+    try { for (const e of s) if (e.dir) await walk(pane.join(e.name), 1); else { const f = e.base ? pane.dirOf(e.name) : pane.path; add(f, e.base ? {...e, name: e.base} : e); } } catch (e){ return oops(e); }
     if (!total) return toast("There's nothing in there that can be converted.");
     let can; try { can = await api("conv/can"); } catch (e){ return oops(e); }
     const pickd = {}, saved = JSON.parse(localStorage.getItem("conv") || "{}"); for (const k in n) pickd[k] = saved[k] || FORMATS[k][0][0];
@@ -277,5 +297,5 @@ const Tools = (() => {
     const l = $(".setb", box), ids = new Set(data.items.map(i => i.id)); for (const [k, r] of rows) if (!ids.has(k)){ r.el.remove(); rows.delete(k); }
     data.items.forEach((i, n) => { let r = rows.get(i.id); if (!r) rows.set(i.id, r = row(i)); r.show(i); if (l.children[n] !== r.el) l.insertBefore(r.el, l.children[n] || null); });
   }
-  return {bar, run, can, conv, chip, dupes, nice};
+  return {bar, run, can, conv, chip, dupes, nice, canUndo, doUndo};
 })();

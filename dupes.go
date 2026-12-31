@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -37,6 +38,8 @@ type dupeScan struct {
 	Extra  int64       `json:"extra"` // what could be freed
 	Groups []dupeGroup `json:"groups"`
 	Unread int         `json:"unread"` // couldn't be read
+	Left   int         `json:"left"`   // folders of Windows and of programs, left out
+	all    bool        // look in those too
 	stop   chan struct{}
 	once   sync.Once
 }
@@ -44,7 +47,7 @@ type dupeScan struct {
 func (d *dupeScan) view(full bool) map[string]any {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	m := map[string]any{"id": d.ID, "fs": d.FS, "dirs": d.Dirs, "state": d.State, "files": d.Files, "total": d.Total, "done": d.Done, "extra": d.Extra, "unread": d.Unread}
+	m := map[string]any{"id": d.ID, "fs": d.FS, "dirs": d.Dirs, "state": d.State, "files": d.Files, "total": d.Total, "done": d.Done, "extra": d.Extra, "unread": d.Unread, "left": d.Left}
 	if full {
 		m["groups"] = append([]dupeGroup{}, d.Groups...)
 	}
@@ -60,12 +63,12 @@ func (d *dupeScan) stopped() bool {
 	}
 }
 
-func (a *App) dupesStart(id string, dirs []string) (any, error) {
+func (a *App) dupesStart(id string, dirs []string, all bool) (any, error) {
 	f, err := a.pickFS(id, true)
 	if err != nil {
 		return nil, err
 	}
-	d := &dupeScan{ID: newID(6), FS: id, State: "looking", stop: make(chan struct{})}
+	d := &dupeScan{ID: newID(6), FS: id, State: "looking", all: all, stop: make(chan struct{})}
 	for _, p := range dirs {
 		if p = f.Clean(p); p == drives {
 			return nil, errors.New("Pick a drive or folder first.")
@@ -132,6 +135,12 @@ func (d *dupeScan) run(f FS, c *Conn) {
 				if pc && (strings.EqualFold(k.Name(), "$RECYCLE.BIN") || strings.EqualFold(k.Name(), "System Volume Information")) {
 					continue
 				}
+				if pc && !d.all && systemFolder(q) {
+					d.mu.Lock()
+					d.Left++
+					d.mu.Unlock()
+					continue
+				}
 				walk(q)
 			case k.Mode().IsRegular() && k.Size() > 0 && !seen[q]: // links, and files only online, are left out
 				if offline(k) {
@@ -153,6 +162,7 @@ func (d *dupeScan) run(f FS, c *Conn) {
 	}
 	bad := func() { d.mu.Lock(); d.Unread++; d.mu.Unlock() }
 	// a taste of each: the first and last 64 KB
+	tastes := tasteAll(d, f, bySize)
 	var left [][]foundFile
 	for size, l := range bySize {
 		if len(l) < 2 || d.stopped() {
@@ -171,9 +181,11 @@ func (d *dupeScan) run(f FS, c *Conn) {
 					continue
 				}
 			}
-			t, err := taste(f, x.path, size)
-			if err != nil {
-				bad()
+			t := tastes[x.path]
+			if t == "" {
+				if !d.stopped() {
+					bad()
+				}
 				continue
 			}
 			by[t] = append(by[t], x)
@@ -244,6 +256,51 @@ func (d *dupeScan) run(f FS, c *Conn) {
 		d.State = "stopped"
 	}
 	d.mu.Unlock()
+}
+
+// tasteAll reads the start and end of every file that has the size of another, several at once
+func tasteAll(d *dupeScan, f FS, bySize map[int64][]foundFile) map[string]string {
+	out, next := map[string]string{}, make(chan foundFile)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for x := range next {
+				if d.stopped() {
+					continue
+				}
+				if t, err := taste(f, x.path, x.size); err == nil {
+					mu.Lock()
+					out[x.path] = t
+					mu.Unlock()
+				}
+			}
+		}()
+	}
+	for _, l := range bySize {
+		if len(l) > 1 {
+			for _, x := range l {
+				next <- x
+			}
+		}
+	}
+	close(next)
+	wg.Wait()
+	return out
+}
+
+// systemFolder is for what belongs to Windows and to programs. They keep the same file in many places on
+// purpose, and break without it. Picking such a folder itself still looks in it.
+func systemFolder(p string) bool {
+	p = strings.ToLower(filepath.Clean(p))
+	for _, k := range []string{"SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "LOCALAPPDATA", "APPDATA"} {
+		if v := os.Getenv(k); v != "" && p == strings.ToLower(filepath.Clean(v)) {
+			return true
+		}
+	}
+	return false
 }
 
 func taste(f FS, p string, size int64) (string, error) {

@@ -155,7 +155,7 @@ func TestDupes(t *testing.T) {
 	other[150<<10] ^= 1 // the same at both ends, but not in the middle
 	put(t, d, map[string]string{"one.bin": string(big), "sub/two.bin": string(big), "near.bin": string(other), "x.txt": "hey", "y.txt": "hey", "z.txt": "hoy", "e1": "", "e2": ""})
 	os.Link(filepath.Join(d, "one.bin"), filepath.Join(d, "hard.bin"))
-	if _, err := a.dupesStart("pc", []string{d}); err != nil {
+	if _, err := a.dupesStart("pc", []string{d}, false); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 200 && a.dupes.view(false)["state"] != "done"; i++ {

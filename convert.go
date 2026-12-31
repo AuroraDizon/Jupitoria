@@ -560,6 +560,9 @@ func (e *convEngine) one(ctx context.Context, it *convItem) {
 			why += "; the original wasn't touched"
 		}
 		e.set(func() { it.State, it.Why, it.Progress, it.Speed = state, why, 0, "" })
+		if state == "failed" {
+			helpNote("Convert "+it.Name, why)
+		}
 	}
 	fail := func(why string) { end("failed", strings.TrimSuffix(why, ".")) }
 	e.set(func() { it.State, it.Why, it.Progress, it.Speed, it.Anyway = "looking", "", 0, "", false })

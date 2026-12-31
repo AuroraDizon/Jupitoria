@@ -67,7 +67,7 @@ func TestOnAServer(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(d, "All", "Show", "Season 01", "Show.S01E01.mkv")); string(b) != "x" {
 		t.Fatal(tree(t, d))
 	}
-	a.dupesStart("srv", []string{home})
+	a.dupesStart("srv", []string{home}, false)
 	for i := 0; i < 200 && a.dupes.view(false)["state"] != "done"; i++ {
 		time.Sleep(20 * time.Millisecond)
 	}

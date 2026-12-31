@@ -4,9 +4,10 @@ package main
 
 import (
 	"archive/zip"
-	"compress/flate"
+	"bufio"
 	"context"
 	"errors"
+	"hash/crc32"
 	"io"
 	"io/fs"
 	"os"
@@ -57,6 +58,7 @@ func (a *App) runAs(j *Job, work func()) map[string]string {
 				j.state = "done"
 			}
 			j.mu.Unlock()
+			helpJob(j)
 			close(fin)
 		}()
 		tick := time.NewTicker(250 * time.Millisecond)
@@ -188,42 +190,11 @@ func zipUp(j *Job, src, dst FS, paths []string, dir, stem string) {
 	j.now("copying", "")
 	pr, pw := io.Pipe()
 	go func() {
-		z := zip.NewWriter(pw)
-		z.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, 5) })
-		err := func() error {
-			for _, it := range items {
-				if j.over() {
-					return errStopped
-				}
-				h := &zip.FileHeader{Name: it.name, Modified: it.info.ModTime(), Method: zip.Deflate}
-				if it.info.IsDir() {
-					h.Method = zip.Store
-				} else if packed[strings.ToLower(filepath.Ext(it.name))] {
-					h.Method = zip.Store
-				}
-				w, err := z.CreateHeader(h)
-				if err != nil {
-					return err
-				}
-				if it.info.IsDir() {
-					continue
-				}
-				j.now("", src.Base(it.path))
-				r, err := src.Open(it.path)
-				if err != nil {
-					return err
-				}
-				err = pour(w, &counted{r, j.add})
-				r.Close()
-				if err != nil {
-					return err
-				}
-				j.mu.Lock()
-				j.filesOK++
-				j.mu.Unlock()
-			}
-			return z.Close()
-		}()
+		out := bufio.NewWriterSize(pw, 1<<20)
+		err := zipTo(j, src, out, items)
+		if err == nil {
+			err = out.Flush()
+		}
 		pw.CloseWithError(err)
 	}()
 	err := putFile(dst, to, pr, time.Time{})
@@ -231,6 +202,129 @@ func zipUp(j *Job, src, dst FS, paths []string, dir, stem string) {
 	if err != nil && !j.over() {
 		j.fail(plain(err))
 	}
+}
+
+const zipSmall = 1 << 20 // files up to this size are read and squeezed ahead, many at once
+
+type zipReady struct {
+	data []byte // squeezed, or as it was when that's not smaller
+	kind uint16
+	crc  uint32
+	size int64
+	err  error
+}
+
+// zipAhead reads one small file and squeezes it in memory
+func zipAhead(j *Job, src FS, it zipItem) (z zipReady) {
+	r, err := src.Open(it.path)
+	if err != nil {
+		return zipReady{err: err}
+	}
+	defer r.Close()
+	b, err := io.ReadAll(&counted{r, j.add})
+	if err != nil {
+		return zipReady{err: err}
+	}
+	z = zipReady{data: b, kind: zip.Store, crc: crc32.ChecksumIEEE(b), size: int64(len(b))}
+	if len(b) > 0 && !packed[strings.ToLower(filepath.Ext(it.name))] {
+		q := squeeze(b, nil, true)
+		if q.err != nil {
+			return zipReady{err: q.err}
+		}
+		if q.buf.Len() < len(b) {
+			z.data, z.kind = q.buf.Bytes(), zip.Deflate
+		}
+	}
+	return z
+}
+
+func zipTo(j *Job, src FS, out io.Writer, items []zipItem) error {
+	z := zip.NewWriter(out)
+	z.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return newSqueezer(w), nil })
+	small := func(it zipItem) bool { return !it.info.IsDir() && it.info.Size() <= zipSmall }
+	// the small ones are got ready ahead of their turn, never more than a few dozen at a time
+	ready := make([]chan zipReady, len(items))
+	for i := range ready {
+		ready[i] = make(chan zipReady, 1)
+	}
+	room, quit := make(chan struct{}, cores*3), make(chan struct{})
+	defer close(quit)
+	go func() {
+		for i, it := range items {
+			if !small(it) {
+				continue
+			}
+			select {
+			case room <- struct{}{}:
+			case <-quit:
+				return
+			}
+			go func() { ready[i] <- zipAhead(j, src, it) }()
+		}
+	}()
+	for i, it := range items {
+		if j.over() {
+			return errStopped
+		}
+		h := &zip.FileHeader{Name: it.name, Modified: it.info.ModTime(), Method: zip.Deflate}
+		if it.info.IsDir() {
+			h.Method = zip.Store
+			if _, err := z.CreateHeader(h); err != nil {
+				return err
+			}
+			continue
+		}
+		j.now("", src.Base(it.path))
+		if small(it) {
+			d := <-ready[i]
+			<-room
+			if d.err != nil {
+				return d.err
+			}
+			h.Method, h.CRC32, h.UncompressedSize64, h.CompressedSize64 = d.kind, d.crc, uint64(d.size), uint64(len(d.data))
+			zipTime(h)
+			w, err := z.CreateRaw(h)
+			if err == nil {
+				_, err = w.Write(d.data)
+			}
+			if err != nil {
+				return err
+			}
+		} else {
+			if packed[strings.ToLower(filepath.Ext(it.name))] {
+				h.Method = zip.Store
+			}
+			w, err := z.CreateHeader(h)
+			if err != nil {
+				return err
+			}
+			r, err := src.Open(it.path)
+			if err != nil {
+				return err
+			}
+			err = pour(w, &counted{r, j.add})
+			r.Close()
+			if err != nil {
+				return err
+			}
+		}
+		j.mu.Lock()
+		j.filesOK++
+		j.mu.Unlock()
+	}
+	return z.Close()
+}
+
+// zipTime writes down when a file was changed and that its name is UTF-8, which CreateRaw leaves to us
+func zipTime(h *zip.FileHeader) {
+	t := h.Modified
+	y := min(max(t.Year(), 1980), 2107)
+	h.ModifiedDate = uint16(t.Day() + int(t.Month())<<5 + (y-1980)<<9)
+	h.ModifiedTime = uint16(t.Second()/2 + t.Minute()<<5 + t.Hour()<<11)
+	u := uint32(t.Unix())
+	h.Extra = append(h.Extra, 0x55, 0x54, 5, 0, 1, byte(u), byte(u>>8), byte(u>>16), byte(u>>24))
+	h.CreatorVersion, h.ReaderVersion = 3<<8|20, 20
+	h.Flags |= 0x800
 }
 
 // arcKind says which way an archive can be opened, "" when it isn't one
@@ -266,6 +360,9 @@ func (a *App) startUnzip(q *arcAsk) (any, error) {
 		case "":
 			return nil, errors.New("“" + n + "” isn't an archive Jupitoria can unpack.")
 		case "tar":
+			if inPhone() {
+				return nil, errors.New("On a phone, Jupitoria can only unpack .zip files.")
+			}
 			if q.FS != "pc" || q.To != "pc" {
 				return nil, errors.New("On a server, Jupitoria can only unpack .zip files. Copy “" + n + "” to this PC first.")
 			}
