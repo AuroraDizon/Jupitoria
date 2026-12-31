@@ -5,7 +5,7 @@
 **Files, conversions and servers in one simple window, on Windows.** Two folders side by side, drag
 things across, and tidy a whole season of a show in a few clicks.
 
-Jupitoria is part of the [Solless solar system](https://auroradizon.github.io) of apps. It grew out of
+Jupitoria is part of the [Nox Requiem solar system](https://nox-requiem.github.io) of apps. It grew out of
 [Mercury](https://github.com/AuroraDizon/Mercury) and the file tools of
 [Sol Light](https://github.com/AuroraDizon/SolLight).
 
@@ -92,7 +92,7 @@ The version is `appVersion` in `main.go`; after changing it, run `python tools/w
 
 ## License
 
-MIT, by Solless. See [LICENSE](LICENSE). Libraries and fonts keep their own licenses, listed in
+MIT, by Nox Requiem. See [LICENSE](LICENSE). Libraries and fonts keep their own licenses, listed in
 [web/licenses.txt](web/licenses.txt). The logo is drawn from NASA's Cassini map of Jupiter (NASA / JPL /
 Space Science Institute, PIA07782, public domain), prepared by
 [Wakusei Planets](https://github.com/johnmorrisdotca/wakusei-planets) (MIT).
