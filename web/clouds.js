@@ -24,6 +24,10 @@ void main(){
   x = mix(vec3(g), x, 1.18) * bright;
   x *= .93 + .07 * sin(t * .05 + p.x * 3. + p.y * 2.);             // light moving over it
   x *= 1. - .55 * smoothstep(.35, .95, length((p - vec2(.45, .55)) * vec2(1.05, 1.15))); // night at the edges
+  float hi = max(x.r, max(x.g, x.b));
+  x *= mix(.5, 1., smoothstep(.05, .5, hi));                       // the hollows between the clouds sink into the dark
+  float dusk = dot(p - .5, normalize(vec2(.8, -.6))) + .03 * sin(t * .02) + (hi - .3) * .22; // the planet's night side; tall clouds catch the last light
+  x *= mix(vec3(.86), vec3(.24, .25, .31), smoothstep(-.3, .5, dusk));
   o = vec4(pow(x, vec3(1.12)), 1.);
 }`;
   let gl, prog, at, wait = 0, on = false, ready = false, failed = false, spent = Math.random() * 400, last = 0;

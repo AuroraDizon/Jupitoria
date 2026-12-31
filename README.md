@@ -5,7 +5,7 @@
 **Files, conversions and servers in one simple window, on Windows.** Two folders side by side, drag
 things across, and tidy a whole season of a show in a few clicks.
 
-Jupitoria is part of the [Solless solar system](https://auroradizon.github.io) of apps. It grew out of
+Jupitoria is part of the [Nox Requiem solar system](https://nox-requiem.github.io) of apps. It grew out of
 [Mercury](https://github.com/AuroraDizon/Mercury) and the file tools of
 [Sol Light](https://github.com/AuroraDizon/SolLight).
 
@@ -32,9 +32,13 @@ Jupitoria is part of the [Solless solar system](https://auroradizon.github.io) o
   and sent back.
 - **PowerShell and SSH terminals** below or beside the files, or in their own window.
 - **Jupiter's clouds** drift slowly behind the glass, or a night sky, or nothing at all. Ten color themes.
+- **Search** goes through every folder inside the one you are in, or the whole PC.
+- **An Android app** with the same file manager, tools and servers, one folder at a time.
 - **One-click updates**, signed and checked.
 
-Drag files onto another folder, onto the other side, in from Windows, or onto a tool. On this PC, deleting
+Drag files onto another folder or onto the other side to move them; hold **Ctrl** to copy instead. **Move into a
+folder…** (F9, or right-click) puts them in one you pick. On the same drive or server a move is instant, however big the files are.
+Files dragged in from Windows are copied. You can drop files on a tool, too. On this PC, deleting
 means the Recycle Bin. On a server there isn't one, so Jupitoria asks first.
 
 ![Rename many: episode names tidied up, with a preview](docs/rename.jpg)
@@ -82,7 +86,7 @@ go test .
 | `update.go`, `win_windows.go`, `pins_windows.go` | One-click updates, and everything asked of Windows |
 | `web/tools.js`, `web/files.js`, `web/app.js` | The window |
 
-The version is `appVersion` in `main.go`; after changing it, run `python tools/winres.py jupitoria.ico 1.0.1`.
+The version is `appVersion` in `main.go`; after changing it, run `python tools/winres.py jupitoria.ico 1.1.0`.
 `python tools/logo.py && python tools/icofix.py jupitoria.ico` redraws the logo, and
 `python tools/clouds.py` the clouds (it takes a few minutes). After adding a library, run
 `tools/licenses.sh`. For one-click updates in your own version, make a key with
@@ -90,7 +94,7 @@ The version is `appVersion` in `main.go`; after changing it, run `python tools/w
 
 ## License
 
-MIT, by Solless. See [LICENSE](LICENSE). Libraries and fonts keep their own licenses, listed in
+MIT, by Nox Requiem. See [LICENSE](LICENSE). Libraries and fonts keep their own licenses, listed in
 [web/licenses.txt](web/licenses.txt). The logo is drawn from NASA's Cassini map of Jupiter (NASA / JPL /
 Space Science Institute, PIA07782, public domain), prepared by
 [Wakusei Planets](https://github.com/johnmorrisdotca/wakusei-planets) (MIT).
