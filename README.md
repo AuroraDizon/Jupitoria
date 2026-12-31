@@ -86,7 +86,7 @@ go test .
 | `update.go`, `win_windows.go`, `pins_windows.go` | One-click updates, and everything asked of Windows |
 | `web/tools.js`, `web/files.js`, `web/app.js` | The window |
 
-The version is `appVersion` in `main.go`; after changing it, run `python tools/winres.py jupitoria.ico 1.1.0`.
+The version is `appVersion` in `main.go`; after changing it, run `python tools/winres.py jupitoria.ico 1.1.1`.
 `python tools/logo.py && python tools/icofix.py jupitoria.ico` redraws the logo, and
 `python tools/clouds.py` the clouds (it takes a few minutes). After adding a library, run
 `tools/licenses.sh`. For one-click updates in your own version, make a key with
