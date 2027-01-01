@@ -1,4 +1,4 @@
-"""The icons of Jupitoria, Venus, Pallas and Neptunia: each planet with a sign of what the app does. The same file is in all four
+"""The icons of Jupitoria, Venus, Pallas and Neptuna: each planet with a sign of what the app does. The same file is in all four
 repositories. Needs numpy, scipy and Pillow. Run from the repository's top folder, then tools/winres.py:
     python tools/emblem.py jupitoria|venus|pallas|neptune [FOLDER for the big pictures]"""
 import os, subprocess, sys
@@ -66,7 +66,7 @@ def venus():
     size(big, 256).save('web/icon.png'); size(big, 400).save('docs/logo.png'); ico('venus.ico', big, small)
     whole(big, 432, .70).save('android/res/mipmap-xxxhdpi/fore.png'); return big, big
 def jupitoria():
-    sys.path.insert(0, 'tools'); import logo; j = logo.globe(1024, ss=2); f = folder(); big, small = put(j, f), put(j, larger(f, 1.34, 0, -16))
+    sys.path.insert(0, 'tools'); from storm import both; big, small = both()   # only in Jupitoria's repository
     size(big, 512).save('icon.png'); size(big, 256).save('web/icon-256.png'); size(big, 64).save('web/icon-64.png'); ico('jupitoria.ico', big, small); return big, big
 def pallas():
     ring, stone = Image.open('tools/logo/ring.png').convert('RGBA'), Image.open('tools/logo/stone.webp').convert('RGBA')
@@ -75,7 +75,7 @@ def pallas():
     big, small = at(780), at(850); size(big, 256).save('web/icon.png'); size(big, 256).save('docs/logo.png'); ico('pallas.ico', big, small)
     whole(big, 432, .66).save('android/res/mipmap-xxxhdpi/fore.png'); return big, big
 def neptune():
-    sys.path.insert(0, 'tools'); from typewriter import both; big, small, n = both()                # only in Neptunia's repository
+    sys.path.insert(0, 'tools'); from typewriter import both; big, small, n = both()                # only in Neptuna's repository
     size(big, 256).save('web/icon.png', optimize=True); size(big, 192).save('web/logo.webp', quality=92, method=6); ico('neptune.ico', big, small)
     for d, s in (('m', 48), ('h', 72), ('xh', 96), ('xxh', 144), ('xxxh', 192)):
         r = f'android/res/mipmap-{d}dpi/'; size(big, s).save(r + 'ic_launcher.png', optimize=True); whole(big, s * 9 // 4, .648).save(r + 'ic_launcher_foreground.png', optimize=True)
